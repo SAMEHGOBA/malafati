@@ -15,8 +15,8 @@ $BT/aapt2 link -o build/base.apk \
   --java gen \
   --min-sdk-version 21 \
   --target-sdk-version 34 \
-  --version-code 16 \
-  --version-name 1.8.3 \
+  --version-code 20 \
+  --version-name 1.9.3 \
   --auto-add-overlay
 
 find src gen -name '*.java' > build/srcs.txt

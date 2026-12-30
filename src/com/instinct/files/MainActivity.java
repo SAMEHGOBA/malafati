@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
     final StringBuilder TRACE = new StringBuilder();
     void step(String s) { TRACE.append(s).append('\n'); }
     String lastLabel = "";
+    boolean styled = false;
 
     void addSafe(ViewGroup parent, View child, String label) {
         addSafe(parent, child, label, null);
@@ -89,10 +90,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Step 1: a plain browser built only from framework basics. This is what the
+        // user sees if anything below fails, so the app always opens.
         try {
             step("start");
             prefs = new Prefs(this);
-            step("prefs");
+            basicUi(null);
+            step("basic ui");
+        } catch (Throwable t) {
+            step("basic ui failed: " + t);
+        }
+        // Step 2: the styled UI. If it throws, the plain browser above stays on screen
+        // and the reason is shown on it.
+        try {
             Window w = getWindow();
             w.setStatusBarColor(ThemeMgr.surface(this));
             w.setNavigationBarColor(ThemeMgr.surface(this));
@@ -101,6 +111,8 @@ public class MainActivity extends Activity {
             }
             step("window");
             buildUi();
+            setContentView(root);
+            styled = true;
             step("ui");
             String last = prefs.lastPath();
             File f = last.isEmpty() ? null : new File(last);
@@ -109,7 +121,9 @@ public class MainActivity extends Activity {
             if (hasAccess()) { attachList(); load(); } else showAccessGate();
             step("ready");
             reportLastCrash();
+            checkForUpdate();
         } catch (Throwable t) {
+            styled = false;
             fatal(t);
         }
     }
@@ -132,18 +146,18 @@ public class MainActivity extends Activity {
                         (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", copyText));
             } catch (Throwable ignored) { }
-            safeUi(copyText);
+            basicUi(copyText);
         } catch (Throwable ignored) { }
     }
 
     /** Minimal file browser that keeps working when the styled UI fails. */
-    void safeUi(String report) {
+    void basicUi(String report) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setBackgroundColor(0xFFFFFFFF);
 
         final TextView head = new TextView(this);
-        head.setText(report);
+        head.setText(report == null ? "" : report);
         head.setTextSize(8);
         head.setTextColor(0xFFB00020);
         head.setBackgroundColor(0xFFFDECEA);
@@ -202,6 +216,27 @@ public class MainActivity extends Activity {
         });
         fill.run();
         setContentView(col);
+    }
+
+    void checkForUpdate() {
+        try {
+            Updater.check(this, new Updater.Cb() {
+                @Override public void onUpdate(final int v, final String url, String tag) {
+                    try {
+                        if (isFinishing()) return;
+                        dlg().setTitle("تحديث " + v)
+                                .setMessage("فيه نسخة أحدث من ملفاتي. تحب تنزّلها؟")
+                                .setPositiveButton("تحديث", new android.content.DialogInterface.OnClickListener() {
+                                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                                        Updater.install(MainActivity.this, url, "malafati-" + v);
+                                    }
+                                })
+                                .setNegativeButton("لاحقًا", null)
+                                .show();
+                    } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable ignored) { }
     }
 
     void reportLastCrash() {
@@ -310,6 +345,11 @@ public class MainActivity extends Activity {
     // ---------- ui ----------
 
     void buildUi() {
+        // Diagnostic hook: lets a test (or a manual check) force this path to fail
+        // and confirm the plain browser takes over instead of the app closing.
+        if (getIntent() != null && getIntent().getBooleanExtra("malafati_test_fail_ui", false)) {
+            throw new IllegalStateException("forced ui failure (diagnostic)");
+        }
         root = new FrameLayout(this);
         root.setBackgroundColor(cBg());
 
@@ -1302,7 +1342,7 @@ public class MainActivity extends Activity {
         addSafe(col, tv("فاضي: " + FileItem.human(home().getUsableSpace()) + " من " + FileItem.human(home().getTotalSpace()), 13, cHint()), "col");
 
         title.setText("الإعدادات");
-        sub.setText("Malafati 1.8.3");
+        sub.setText("Malafati 1.9.3");
         addSafe(sc, col, "sc");
         return sc;
     }
@@ -1391,7 +1431,7 @@ public class MainActivity extends Activity {
         TextView name = tv("Malafati", 26, cText());
         name.setGravity(Gravity.CENTER);
         addSafe(col, name, "col");
-        TextView ver = tv("إصدار 1.8.3", 13, cHint());
+        TextView ver = tv("إصدار 1.9.3", 13, cHint());
         ver.setGravity(Gravity.CENTER);
         addSafe(col, ver, "col");
 
@@ -1589,6 +1629,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (!styled) return;
         try {
             if (page == PAGE_FILES) {
                 if (!hasAccess()) showAccessGate();
@@ -1608,6 +1649,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (!styled) { super.onBackPressed(); return; }
         if (drawerOpen) { toggleDrawer(false); return; }
         if (!selected.isEmpty()) { clearSelection(); return; }
         if (!filter.isEmpty()) { filter = ""; if (page == PAGE_FILES) load(); else showPage(PAGE_FILES); return; }
